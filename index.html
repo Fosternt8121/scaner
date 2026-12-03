@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Светофор">
+<meta name="theme-color" content="#09090b">
+<title>Светофор продуктов</title>
+<link rel="manifest" href="manifest.json">
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+  :root {
+    --bg: #09090b;
+    --bg-gradient: radial-gradient(circle at top left, #1c1c22, #09090b);
+    --card-bg: rgba(28, 28, 34, 0.7);
+    --card-border: rgba(255, 255, 255, 0.08);
+    --text: #ffffff;
+    --text-muted: #8b8b93;
+    --accent: #3b82f6;
+    --success: #4ade80;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; margin: 0; padding: 0; }
+  html, body { height: 100%; overscroll-behavior: none; }
+  
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+    background: var(--bg-gradient);
+    color: var(--text);
+    padding: max(env(safe-area-inset-top), 16px) 16px calc(max(env(safe-area-inset-bottom), 16px) + 20px);
+    user-select: none; -webkit-user-select: none; font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; text-align: center; }
+  .subtitle { font-size: 13px; color: var(--text-muted); margin-top: 4px; text-align: center; margin-bottom: 20px; }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  .animate-in { animation: fadeIn 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) forwards; }
+
+  .input-group { display: flex; gap: 8px; margin-bottom: 20px; }
+  .search-bar { display: flex; gap: 8px; width: 100%; }
+  .search-bar input {
+    flex: 1; padding: 16px; font-size: 16px; border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--card-border);
+    color: #fff; outline: none;
+  }
+  .search-bar input:focus { border-color: var(--accent); }
+  
+  .scan-btn {
+    background: var(--accent); color: #fff; border: none; border-radius: var(--radius-md);
+    width: 56px; display: flex; align-items: center; justify-content: center;
+    font-size: 24px; cursor: pointer; transition: transform 0.2s;
+  }
+  .scan-btn:active { transform: scale(0.95); }
+
+  .result-card {
+    background: var(--card-bg); border-radius: var(--radius-lg);
+    padding: 24px 16px; border: 1px solid var(--card-border);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    text-align: center; display: none; flex-direction: column; align-items: center;
+  }
+  .result-card.show { display: flex; animation: fadeIn 0.4s ease; }
+
+  .product-image {
+    width: 120px; height: 120px; border-radius: 16px; object-fit: contain;
+    background: #fff; margin-bottom: 16px; padding: 8px;
+  }
+
+  .product-name { font-size: 20px; font-weight: 800; margin-bottom: 4px; line-height: 1.2; }
+  .product-brand { font-size: 13px; color: var(--text-muted); margin-bottom: 24px; }
+
+  /* Светофор */
+  .traffic-light {
+    width: 120px; height: 120px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 56px; margin-bottom: 16px; box-shadow: 0 0 40px rgba(0,0,0,0.5);
+  }
+  .traffic-light.green { background: rgba(74, 222, 128, 0.15); border: 4px solid var(--success); color: var(--success); }
+  .traffic-light.yellow { background: rgba(245, 158, 11, 0.15); border: 4px solid var(--warning); color: var(--warning); }
+  .traffic-light.red { background: rgba(239, 68, 68, 0.15); border: 4px solid var(--danger); color: var(--danger); }
+
+  .verdict-title { font-size: 22px; font-weight: 800; margin-bottom: 8px; }
+  .verdict-text { font-size: 14px; color: var(--text-muted); line-height: 1.5; margin-bottom: 24px; max-width: 280px; }
+
+  /* Детали состава */
+  .nutrition-details {
+    width: 100%; background: rgba(0, 0, 0, 0.2); border-radius: var(--radius-md);
+    padding: 16px; text-align: left;
+  }
+  .nutri-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--card-border); font-size: 14px; }
+  .nutri-row:last-child { border-bottom: none; }
+  .nutri-name { color: var(--text-muted); font-weight: 500; }
+  .nutri-value { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 800; text-transform: uppercase; }
+  .tag.red { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+  .tag.green { background: rgba(74, 222, 128, 0.2); color: var(--success); }
+
+  /* Блок альтернатив */
+  .alternatives-box {
+    width: 100%; background: rgba(74, 222, 128, 0.1); border: 1px solid rgba(74, 222, 128, 0.3);
+    border-radius: var(--radius-md); padding: 16px; margin-top: 16px; text-align: left;
+    display: none;
+  }
+  .alternatives-box.show { display: block; }
+  .alt-title { font-size: 14px; font-weight: 700; color: var(--success); margin-bottom: 10px; }
+  .alt-list { list-style: none; }
+  .alt-list li { font-size: 14px; color: #ccc; margin-bottom: 8px; padding-left: 20px; position: relative; line-height: 1.4; }
+  .alt-list li::before { content: '✓'; position: absolute; left: 0; color: var(--success); font-weight: 800; }
+  .alt-store { font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px; }
+
+  /* Модалка сканера */
+  .scanner-modal { position: fixed; inset: 0; background: #000; z-index: 1000; display: none; flex-direction: column; }
+  .scanner-modal.show { display: flex; }
+  .scanner-header { padding: max(env(safe-area-inset-top), 16px) 16px 16px; display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.8); }
+  .scanner-header h2 { font-size: 18px; color: #fff; }
+  .close-scanner { background: rgba(255,255,255,0.2); border: none; color: #fff; width: 36px; height: 36px; border-radius: 50%; font-size: 16px; cursor: pointer; }
+  #reader { flex: 1; width: 100%; background: #000; }
+  #reader video { object-fit: cover !important; }
+
+  .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }
+  .empty-icon { font-size: 64px; margin-bottom: 16px; opacity: 0.5; }
+</style>
+</head>
+<body>
+
+<div class="header animate-in">
+  <h1>🚦 Светофор</h1>
+  <p class="subtitle">Сканер состава продуктов</p>
+</div>
+
+<div class="input-group animate-in">
+  <div class="search-bar">
+    <input type="text" id="searchInput" placeholder="Название (например, Сосиски)" onkeydown="if(event.key==='Enter')searchProduct()">
+    <button class="scan-btn" onclick="openScanner()">📷</button>
+  </div>
+</div>
+
+<div class="empty-state animate-in" id="emptyState">
+  <div class="empty-icon">🛒</div>
+  <div>Нажми на камеру, чтобы отсканировать штрихкод, или введи название продукта.</div>
+</div>
+
+<div class="result-card" id="resultCard">
+  <img src="" id="productImage" class="product-image" style="display:none;" onerror="this.style.display='none'">
+  <div class="product-name" id="productName">---</div>
+  <div class="product-brand" id="productBrand">---</div>
+
+  <div class="traffic-light" id="trafficLight">⚪</div>
+  <div class="verdict-title" id="verdictTitle">Нет данных</div>
+  <div class="verdict-text" id="verdictText">---</div>
+
+  <div class="nutrition-details" id="nutritionDetails"></div>
+
+  <!-- Блок альтернатив -->
+  <div class="alternatives-box" id="alternativesBox">
+    <div class="alt-title">💡 Чем заменить (есть в магазинах)</div>
+    <ul class="alt-list" id="altList"></ul>
+  </div>
+</div>
+
+<div class="scanner-modal" id="scannerModal">
+  <div class="scanner-header">
+    <h2>Наведи на штрихкод</h2>
+    <button class="close-scanner" onclick="closeScanner()">✕</button>
+  </div>
+  <div id="reader"></div>
+</div>
+
+<script>
+let html5QrcodeScanner = null;
+
+// 1. Сканер
+function openScanner() {
+  if(navigator.vibrate) navigator.vibrate(10);
+  document.getElementById('scannerModal').classList.add('show');
+  
+  html5QrcodeScanner = new Html5Qrcode("reader");
+  html5QrcodeScanner.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 250, height: 150 } },
+    onScanSuccess,
+    () => {} // ошибки игнорируем
+  ).catch(() => {
+    alert("Не удалось открыть камеру. Разреши доступ в настройках.");
+    closeScanner();
+  });
+}
+
+function closeScanner() {
+  document.getElementById('scannerModal').classList.remove('show');
+  if (html5QrcodeScanner) {
+    html5QrcodeScanner.stop().then(() => {
+      html5QrcodeScanner.clear();
+      html5QrcodeScanner = null;
+    }).catch(() => {});
+  }
+}
+
+function onScanSuccess(decodedText) {
+  if(navigator.vibrate) navigator.vibrate([10, 50, 10]);
+  closeScanner();
+  document.getElementById('searchInput').value = decodedText;
+  fetchProductDataByBarcode(decodedText);
+}
+
+// 2. Запросы к OpenFoodFacts
+async function fetchProductDataByBarcode(barcode) {
+  showLoading();
+  try {
+    const res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${barcode}.json`);
+    const data = await res.json();
+    if (data.status === 1) processProductData(data.product);
+    else showError('Продукт не найден в базе. Попробуй ввести название.');
+  } catch (e) {
+    showError('Ошибка интернета. Проверь подключение.');
+  }
+}
+
+async function searchProduct() {
+  const query = document.getElementById('searchInput').value.trim();
+  if (!query) return;
+  if(navigator.vibrate) navigator.vibrate(10);
+  
+  showLoading();
+  try {
+    const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=1`);
+    const data = await res.json();
+    if (data.products && data.products.length > 0) processProductData(data.products[0]);
+    else showError('Продукт не найден. Попробуй другое название.');
+  } catch (e) {
+    showError('Ошибка интернета.');
+  }
+}
+
+function showLoading() {
+  document.getElementById('emptyState').style.display = 'none';
+  const card = document.getElementById('resultCard');
+  card.classList.add('show');
+  document.getElementById('productName').textContent = 'Загрузка...';
+  document.getElementById('productBrand').textContent = '';
+  document.getElementById('trafficLight').className = 'traffic-light';
+  document.getElementById('trafficLight').textContent = '⏳';
+  document.getElementById('verdictTitle').textContent = '';
+  document.getElementById('verdictText').textContent = '';
+  document.getElementById('nutritionDetails').innerHTML = '';
+  document.getElementById('alternativesBox').classList.remove('show');
+  document.getElementById('productImage').style.display = 'none';
+}
+
+function showError(msg) {
+  document.getElementById('productName').textContent = 'Упс!';
+  document.getElementById('trafficLight').className = 'traffic-light';
+  document.getElementById('trafficLight').textContent = '❓';
+  document.getElementById('verdictTitle').textContent = 'Не найдено';
+  document.getElementById('verdictText').textContent = msg;
+}
+
+// 3. Анализ состава и Светофор
+function processProductData(product) {
+  document.getElementById('emptyState').style.display = 'none';
+  const card = document.getElementById('resultCard');
+  card.classList.add('show');
+
+  const name = product.product_name_ru || product.product_name || 'Без названия';
+  const brand = product.brands || 'Бренд не указан';
+  document.getElementById('productName').textContent = name;
+  document.getElementById('productBrand').textContent = brand;
+
+  const imgEl = document.getElementById('productImage');
+  if (product.image_front_url) {
+    imgEl.src = product.image_front_url;
+    imgEl.style.display = 'block';
+  } else {
+    imgEl.style.display = 'none';
+  }
+
+  // Достаем нутриенты (на 100г)
+  const n = product.nutriments || {};
+  const sugar = n.sugars_100g || 0;
+  const salt = n.salt_100g || 0;
+  const fat = n.fat_100g || 0;
+  const satFat = n['saturated-fat_100g'] || 0;
+
+  let score = 0; // 0 - зел, 1 - желт, 2 - красн
+  let reasons = [];
+
+  if (sugar > 15) { score += 2; reasons.push('много сахара'); }
+  else if (sugar > 5) { score += 1; }
+
+  if (salt > 1.5) { score += 2; reasons.push('много соли'); }
+  else if (salt > 0.5) { score += 1; }
+
+  if (fat > 20) { score += 2; reasons.push('много жира'); }
+  else if (fat > 10) { score += 1; }
+
+  if (satFat > 5) { score += 1; reasons.push('много насыщенных жиров'); }
+
+  // Определяем цвет
+  const light = document.getElementById('trafficLight');
+  const title = document.getElementById('verdictTitle');
+  const text = document.getElementById('verdictText');
+
+  let altCategories = []; // Для альтернатив
+
+  if (score >= 3) {
+    light.className = 'traffic-light red';
+    light.textContent = '🔴';
+    title.textContent = 'Вредно';
+    text.textContent = 'В составе: ' + (reasons.join(', ') || 'высокая калорийность') + '. Лучше найти замену.';
+    document.getElementById('alternativesBox').classList.add('show');
+    
+    // Ищем категории для альтернатив
+    const cats = (product.categories_tags || []).join(' ').toLowerCase();
+    if (cats.includes('beverages') || cats.includes('sodas') || cats.includes('drinks')) altCategories = ['drinks'];
+    else if (cats.includes('snacks') || cats.includes('chips')) altCategories = ['snacks'];
+    else if (cats.includes('meat') || cats.includes('sausages')) altCategories = ['meat'];
+    else if (cats.includes('dairy') || cats.includes('yogurt')) altCategories = ['dairy'];
+    else if (cats.includes('sweets') || cats.includes('chocolate')) altCategories = ['sweets'];
+    else altCategories = ['general'];
+
+    renderAlternatives(altCategories);
+
+  } else if (score === 2) {
+    light.className = 'traffic-light yellow';
+    light.textContent = '🟡';
+    title.textContent = 'Средне';
+    text.textContent = 'Есть небольшие недостатки. Можно есть, но не злоупотреблять.';
+    document.getElementById('alternativesBox').classList.remove('show');
+  } else {
+    light.className = 'traffic-light green';
+    light.textContent = '🟢';
+    title.textContent = 'Хорошо';
+    text.textContent = 'Нормальный состав. Можно брать.';
+    document.getElementById('alternativesBox').classList.remove('show');
+  }
+
+  // Таблица нутриентов
+  let html = '';
+  html += createNutriRow('Сахар', sugar, 15, 5, 'г');
+  html += createNutriRow('Соль', salt, 1.5, 0.5, 'г');
+  html += createNutriRow('Жиры', fat, 20, 10, 'г');
+  document.getElementById('nutritionDetails').innerHTML = html;
+}
+
+function createNutriRow(label, val, redMax, yellowMax, unit) {
+  let tagHtml = '';
+  if (val > redMax) tagHtml = '<span class="tag red">много</span>';
+  else if (val > yellowMax) tagHtml = '<span class="tag">средне</span>';
+  
+  return `
+    <div class="nutri-row">
+      <span class="nutri-name">${label} (на 100г)</span>
+      <span class="nutri-value">${val.toFixed(1)} ${unit} ${tagHtml}</span>
+    </div>
+  `;
+}
+
+// 4. Рендер альтернатив (Российские магазины)
+function renderAlternatives(categories) {
+  const altList = document.getElementById('altList');
+  const alternativesDB = {
+    'drinks': [
+      { name: 'Вода «Святой Источник»', store: 'Пятёрочка, Магнит' },
+      { name: 'Морс «Сады Придонья»', store: 'Магнит, Eurospar' },
+      { name: 'Чай зеленый «Greenfield»', store: 'Лента, Пятёрочка' }
+    ],
+    'snacks': [
+      { name: 'Орехи «БЖЗ» (грецкий)', store: 'Пятёрочка, Eurospar' },
+      { name: 'Хлебцы «Dr. Körner»', store: 'Магнит, Eurospar' },
+      { name: 'Морковные палочки', store: 'Свежие овощи' }
+    ],
+    'meat': [
+      { name: 'Куриная грудка «Петелинка»', store: 'Магнит, Пятёрочка' },
+      { name: 'Индейка «Черкизово»', store: 'Eurospar, Лента' },
+      { name: 'Творог «Простоквашино» 5%', store: 'Пятёрочка' }
+    ],
+    'dairy': [
+      { name: 'Кефир «Домик в деревне»', store: 'Пятёрочка, Магнит' },
+      { name: 'Греческий йогурт «Epica»', store: 'Eurospar' },
+      { name: 'Творог «Савушкин»', store: 'Магнит' }
+    ],
+    'sweets': [
+      { name: 'Горький шоколад «Победа» 75%', store: 'Eurospar, Магнит' },
+      { name: 'Финики', store: 'Пятёрочка' },
+      { name: 'Протеиновые батончики «Bite»', store: 'Магнит' }
+    ],
+    'general': [
+      { name: 'Овощи (огурцы, помидоры)', store: 'Пятёрочка, Магнит' },
+      { name: 'Гречка', store: 'Любой магазин' },
+      { name: 'Яйца куриные', store: 'Пятёрочка' }
+    ]
+  };
+
+  const list = alternativesDB[categories[0]] || alternativesDB['general'];
+  
+  altList.innerHTML = list.map(item => `
+    <li>
+      ${item.name}
+      <span class="alt-store">📍 ${item.store}</span>
+    </li>
+  `).join('');
+}
+</script>
+</body>
+</html>
