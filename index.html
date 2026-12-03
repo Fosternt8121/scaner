@@ -148,7 +148,8 @@
 
 <div class="input-group animate-in">
   <div class="search-bar">
-    <input type="text" id="searchInput" placeholder="Название (например, Сосиски)" onkeydown="if(event.key==='Enter')searchProduct()">
+    <!-- Обновил плейсхолдер -->
+    <input type="text" id="searchInput" placeholder="Название или штрихкод (цифры)" onkeydown="if(event.key==='Enter')searchProduct()">
     <button class="scan-btn" onclick="triggerCamera()" aria-label="Сфотографировать штрихкод">📷</button>
   </div>
 </div>
@@ -158,7 +159,7 @@
 
 <div class="empty-state animate-in" id="emptyState">
   <div class="empty-icon">🛒</div>
-  <div>Нажми на камеру, чтобы сфотографировать штрихкод, или введи название продукта.</div>
+  <div>Нажми на камеру, чтобы сфотографировать штрихкод, или введи название/цифры вручную.</div>
 </div>
 
 <div class="result-card" id="resultCard">
@@ -199,64 +200,64 @@ async function handleImageCapture(event) {
   const file = event.target.files[0];
   if (!file) return;
 
-  // Показываем экран загрузки
   document.getElementById('loadingOverlay').classList.add('show');
-  
-  // Ждем немного, чтобы фото успело сохраниться в память
   await new Promise(r => setTimeout(r, 300));
 
   try {
-    // Создаем сканер для обработки файла
     const html5Qrcode = new Html5Qrcode("reader-hidden");
-    
-    // Сканируем фото (false = не показывать интерфейс)
     const decodedText = await html5Qrcode.scanFile(file, false);
     
-    // Если успех — вибрируем и ищем продукт
     if(navigator.vibrate) navigator.vibrate([10, 50, 10]);
     document.getElementById('searchInput').value = decodedText;
     document.getElementById('loadingOverlay').classList.remove('show');
     
     fetchProductDataByBarcode(decodedText);
-    
-    // Очищаем сканер
     html5Qrcode.clear();
   } catch (err) {
     console.error(err);
     document.getElementById('loadingOverlay').classList.remove('show');
-    alert("Не удалось распознать штрихкод на фото.\n\nПопробуй:\n1. Сфотографировать ближе.\n2. Сделать фото при хорошем освещении.\n3. Сфотографировать только штрихкод.");
+    alert("Не удалось распознать штрихкод на фото.\n\nПопробуй:\n1. Сфотографировать ближе.\n2. Сделать фото при хорошем освещении.\n3. Ввести цифры штрихкода вручную.");
   } finally {
-    // Очищаем input, чтобы можно было сфоткать еще раз тот же файл
     event.target.value = '';
   }
 }
 
-// 3. Запросы к OpenFoodFacts
+// 3. Умный поиск (проверяет, штрихкод это или название)
+async function searchProduct() {
+  const query = document.getElementById('searchInput').value.trim();
+  if (!query) return;
+  if(navigator.vibrate) navigator.vibrate(10);
+
+  // Проверяем: если это только цифры (от 8 до 14 штук) — считаем, что это штрихкод
+  const isBarcode = /^\d{8,14}$/.test(query);
+
+  if (isBarcode) {
+    // Ищем по штрихкоду
+    fetchProductDataByBarcode(query);
+  } else {
+    // Ищем по названию
+    showLoading();
+    try {
+      const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=1`);
+      const data = await res.json();
+      if (data.products && data.products.length > 0) processProductData(data.products[0]);
+      else showError('Продукт не найден. Попробуй другое название или введи цифры штрихкода.');
+    } catch (e) {
+      showError('Ошибка интернета. Проверь подключение.');
+    }
+  }
+}
+
+// 4. Запрос по штрихкоду
 async function fetchProductDataByBarcode(barcode) {
   showLoading();
   try {
     const res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${barcode}.json`);
     const data = await res.json();
     if (data.status === 1) processProductData(data.product);
-    else showError('Продукт не найден в базе. Попробуй ввести название.');
+    else showError('Продукт с таким штрихкодом не найден в базе. Попробуй ввести название.');
   } catch (e) {
     showError('Ошибка интернета. Проверь подключение.');
-  }
-}
-
-async function searchProduct() {
-  const query = document.getElementById('searchInput').value.trim();
-  if (!query) return;
-  if(navigator.vibrate) navigator.vibrate(10);
-  
-  showLoading();
-  try {
-    const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=1`);
-    const data = await res.json();
-    if (data.products && data.products.length > 0) processProductData(data.products[0]);
-    else showError('Продукт не найден. Попробуй другое название.');
-  } catch (e) {
-    showError('Ошибка интернета.');
   }
 }
 
@@ -283,7 +284,7 @@ function showError(msg) {
   document.getElementById('verdictText').textContent = msg;
 }
 
-// 4. Анализ состава и Светофор
+// 5. Анализ состава
 function processProductData(product) {
   document.getElementById('emptyState').style.display = 'none';
   const card = document.getElementById('resultCard');
@@ -379,7 +380,7 @@ function createNutriRow(label, val, redMax, yellowMax, unit) {
   `;
 }
 
-// 5. Рендер альтернатив
+// 6. Рендер альтернатив
 function renderAlternatives(categories) {
   const altList = document.getElementById('altList');
   const alternativesDB = {
