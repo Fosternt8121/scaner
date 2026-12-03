@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#09090b">
 <title>Светофор продуктов</title>
 <link rel="manifest" href="manifest.json">
-<!-- Подключаем библиотеку для сканирования штрихкодов -->
+<!-- Библиотека для распознавания штрихкодов с фото -->
 <script src="https://unpkg.com/html5-qrcode"></script>
 
 <style>
@@ -118,17 +118,25 @@
   .alt-list li::before { content: '✓'; position: absolute; left: 0; color: var(--success); font-weight: 800; }
   .alt-store { font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px; }
 
-  /* Модалка сканера */
-  .scanner-modal { position: fixed; inset: 0; background: #000; z-index: 1000; display: none; flex-direction: column; }
-  .scanner-modal.show { display: flex; }
-  .scanner-header { padding: max(env(safe-area-inset-top), 16px) 16px 16px; display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.8); }
-  .scanner-header h2 { font-size: 18px; color: #fff; }
-  .close-scanner { background: rgba(255,255,255,0.2); border: none; color: #fff; width: 36px; height: 36px; border-radius: 50%; font-size: 16px; cursor: pointer; }
-  #reader { flex: 1; width: 100%; background: #000; }
-  #reader video { object-fit: cover !important; }
-
   .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }
   .empty-icon { font-size: 64px; margin-bottom: 16px; opacity: 0.5; }
+
+  /* Скрытый инпут для камеры */
+  #barcodeFileInput { display: none; }
+  
+  /* Оверлей загрузки */
+  .loading-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 1000;
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    backdrop-filter: blur(5px);
+  }
+  .loading-overlay.show { display: flex; }
+  .spinner {
+    width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.1);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 1s linear infinite; margin-bottom: 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -141,13 +149,16 @@
 <div class="input-group animate-in">
   <div class="search-bar">
     <input type="text" id="searchInput" placeholder="Название (например, Сосиски)" onkeydown="if(event.key==='Enter')searchProduct()">
-    <button class="scan-btn" onclick="openScanner()">📷</button>
+    <button class="scan-btn" onclick="triggerCamera()" aria-label="Сфотографировать штрихкод">📷</button>
   </div>
 </div>
 
+<!-- Скрытый инпут, который вызывает камеру iPhone -->
+<input type="file" id="barcodeFileInput" accept="image/*" capture="environment" onchange="handleImageCapture(event)">
+
 <div class="empty-state animate-in" id="emptyState">
   <div class="empty-icon">🛒</div>
-  <div>Нажми на камеру, чтобы отсканировать штрихкод, или введи название продукта.</div>
+  <div>Нажми на камеру, чтобы сфотографировать штрихкод, или введи название продукта.</div>
 </div>
 
 <div class="result-card" id="resultCard">
@@ -167,73 +178,60 @@
   </div>
 </div>
 
-<div class="scanner-modal" id="scannerModal">
-  <div class="scanner-header">
-    <h2>Наведи на штрихкод</h2>
-    <button class="close-scanner" onclick="closeScanner()">✕</button>
-  </div>
-  <div id="reader"></div>
+<!-- Оверлей загрузки -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div style="color: #fff; font-weight: 600;">Распознаю штрихкод...</div>
 </div>
 
+<!-- Скрытый контейнер для библиотеки -->
+<div id="reader-hidden" style="display:none;"></div>
+
 <script>
-let html5QrcodeScanner = null;
-
-// 1. Открытие и закрытие сканера (ИСПРАВЛЕНО)
-function openScanner() {
+// 1. Вызов камеры
+function triggerCamera() {
   if(navigator.vibrate) navigator.vibrate(10);
-  
-  if (typeof Html5Qrcode === 'undefined') {
-    alert('Ошибка: Библиотека сканера не загрузилась. Проверь интернет.');
-    return;
-  }
+  document.getElementById('barcodeFileInput').click();
+}
 
-  document.getElementById('scannerModal').classList.add('show');
+// 2. Обработка полученного фото
+async function handleImageCapture(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  // Показываем экран загрузки
+  document.getElementById('loadingOverlay').classList.add('show');
   
-  // Задержка для отрисовки DOM
-  setTimeout(() => {
-    html5QrcodeScanner = new Html5Qrcode("reader");
+  // Ждем немного, чтобы фото успело сохраниться в память
+  await new Promise(r => setTimeout(r, 300));
+
+  try {
+    // Создаем сканер для обработки файла
+    const html5Qrcode = new Html5Qrcode("reader-hidden");
     
-    html5QrcodeScanner.start(
-      { facingMode: "environment" },
-      { 
-        fps: 10, 
-        qrbox: { width: 280, height: 150 },
-        aspectRatio: 1.0
-      },
-      onScanSuccess,
-      onScanError
-    ).catch(err => {
-      console.error(err);
-      alert("Не удалось включить камеру!\n\n1. Убедись, что сайт открыт по ссылке https://\n2. Разреши Safari доступ к камере в настройках iPhone.");
-      closeScanner();
-    });
-  }, 300);
-}
-
-function closeScanner() {
-  document.getElementById('scannerModal').classList.remove('show');
-  if (html5QrcodeScanner) {
-    try {
-      html5QrcodeScanner.stop().then(() => {
-        html5QrcodeScanner.clear();
-        html5QrcodeScanner = null;
-      }).catch(() => { html5QrcodeScanner = null; });
-    } catch (e) { html5QrcodeScanner = null; }
+    // Сканируем фото (false = не показывать интерфейс)
+    const decodedText = await html5Qrcode.scanFile(file, false);
+    
+    // Если успех — вибрируем и ищем продукт
+    if(navigator.vibrate) navigator.vibrate([10, 50, 10]);
+    document.getElementById('searchInput').value = decodedText;
+    document.getElementById('loadingOverlay').classList.remove('show');
+    
+    fetchProductDataByBarcode(decodedText);
+    
+    // Очищаем сканер
+    html5Qrcode.clear();
+  } catch (err) {
+    console.error(err);
+    document.getElementById('loadingOverlay').classList.remove('show');
+    alert("Не удалось распознать штрихкод на фото.\n\nПопробуй:\n1. Сфотографировать ближе.\n2. Сделать фото при хорошем освещении.\n3. Сфотографировать только штрихкод.");
+  } finally {
+    // Очищаем input, чтобы можно было сфоткать еще раз тот же файл
+    event.target.value = '';
   }
 }
 
-function onScanSuccess(decodedText) {
-  if(navigator.vibrate) navigator.vibrate([10, 50, 10]);
-  closeScanner();
-  document.getElementById('searchInput').value = decodedText;
-  fetchProductDataByBarcode(decodedText);
-}
-
-function onScanError(err) {
-  // Игнорируем ошибки поиска штрихкода в кадре
-}
-
-// 2. Запросы к OpenFoodFacts
+// 3. Запросы к OpenFoodFacts
 async function fetchProductDataByBarcode(barcode) {
   showLoading();
   try {
@@ -285,7 +283,7 @@ function showError(msg) {
   document.getElementById('verdictText').textContent = msg;
 }
 
-// 3. Анализ состава и Светофор
+// 4. Анализ состава и Светофор
 function processProductData(product) {
   document.getElementById('emptyState').style.display = 'none';
   const card = document.getElementById('resultCard');
@@ -371,7 +369,7 @@ function processProductData(product) {
 function createNutriRow(label, val, redMax, yellowMax, unit) {
   let tagHtml = '';
   if (val > redMax) tagHtml = '<span class="tag red">много</span>';
-  else if (val > yellowMax) tagHtml = '<span class="tag">средне</span>';
+  else if (val > yellowMax) tagHtml = '<span class="tag" style="background:rgba(245,158,11,0.2);color:var(--warning);">средне</span>';
   
   return `
     <div class="nutri-row">
@@ -381,7 +379,7 @@ function createNutriRow(label, val, redMax, yellowMax, unit) {
   `;
 }
 
-// 4. Рендер альтернатив (Российские магазины)
+// 5. Рендер альтернатив
 function renderAlternatives(categories) {
   const altList = document.getElementById('altList');
   const alternativesDB = {
