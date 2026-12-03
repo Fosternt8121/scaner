@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#09090b">
 <title>Светофор продуктов</title>
 <link rel="manifest" href="manifest.json">
+<!-- Подключаем библиотеку для сканирования штрихкодов -->
 <script src="https://unpkg.com/html5-qrcode"></script>
 
 <style>
@@ -160,7 +161,6 @@
 
   <div class="nutrition-details" id="nutritionDetails"></div>
 
-  <!-- Блок альтернатив -->
   <div class="alternatives-box" id="alternativesBox">
     <div class="alt-title">💡 Чем заменить (есть в магазинах)</div>
     <ul class="alt-list" id="altList"></ul>
@@ -178,30 +178,47 @@
 <script>
 let html5QrcodeScanner = null;
 
-// 1. Сканер
+// 1. Открытие и закрытие сканера (ИСПРАВЛЕНО)
 function openScanner() {
   if(navigator.vibrate) navigator.vibrate(10);
+  
+  if (typeof Html5Qrcode === 'undefined') {
+    alert('Ошибка: Библиотека сканера не загрузилась. Проверь интернет.');
+    return;
+  }
+
   document.getElementById('scannerModal').classList.add('show');
   
-  html5QrcodeScanner = new Html5Qrcode("reader");
-  html5QrcodeScanner.start(
-    { facingMode: "environment" },
-    { fps: 10, qrbox: { width: 250, height: 150 } },
-    onScanSuccess,
-    () => {} // ошибки игнорируем
-  ).catch(() => {
-    alert("Не удалось открыть камеру. Разреши доступ в настройках.");
-    closeScanner();
-  });
+  // Задержка для отрисовки DOM
+  setTimeout(() => {
+    html5QrcodeScanner = new Html5Qrcode("reader");
+    
+    html5QrcodeScanner.start(
+      { facingMode: "environment" },
+      { 
+        fps: 10, 
+        qrbox: { width: 280, height: 150 },
+        aspectRatio: 1.0
+      },
+      onScanSuccess,
+      onScanError
+    ).catch(err => {
+      console.error(err);
+      alert("Не удалось включить камеру!\n\n1. Убедись, что сайт открыт по ссылке https://\n2. Разреши Safari доступ к камере в настройках iPhone.");
+      closeScanner();
+    });
+  }, 300);
 }
 
 function closeScanner() {
   document.getElementById('scannerModal').classList.remove('show');
   if (html5QrcodeScanner) {
-    html5QrcodeScanner.stop().then(() => {
-      html5QrcodeScanner.clear();
-      html5QrcodeScanner = null;
-    }).catch(() => {});
+    try {
+      html5QrcodeScanner.stop().then(() => {
+        html5QrcodeScanner.clear();
+        html5QrcodeScanner = null;
+      }).catch(() => { html5QrcodeScanner = null; });
+    } catch (e) { html5QrcodeScanner = null; }
   }
 }
 
@@ -210,6 +227,10 @@ function onScanSuccess(decodedText) {
   closeScanner();
   document.getElementById('searchInput').value = decodedText;
   fetchProductDataByBarcode(decodedText);
+}
+
+function onScanError(err) {
+  // Игнорируем ошибки поиска штрихкода в кадре
 }
 
 // 2. Запросы к OpenFoodFacts
@@ -283,14 +304,13 @@ function processProductData(product) {
     imgEl.style.display = 'none';
   }
 
-  // Достаем нутриенты (на 100г)
   const n = product.nutriments || {};
   const sugar = n.sugars_100g || 0;
   const salt = n.salt_100g || 0;
   const fat = n.fat_100g || 0;
   const satFat = n['saturated-fat_100g'] || 0;
 
-  let score = 0; // 0 - зел, 1 - желт, 2 - красн
+  let score = 0; 
   let reasons = [];
 
   if (sugar > 15) { score += 2; reasons.push('много сахара'); }
@@ -304,12 +324,11 @@ function processProductData(product) {
 
   if (satFat > 5) { score += 1; reasons.push('много насыщенных жиров'); }
 
-  // Определяем цвет
   const light = document.getElementById('trafficLight');
   const title = document.getElementById('verdictTitle');
   const text = document.getElementById('verdictText');
 
-  let altCategories = []; // Для альтернатив
+  let altCategories = [];
 
   if (score >= 3) {
     light.className = 'traffic-light red';
@@ -318,7 +337,6 @@ function processProductData(product) {
     text.textContent = 'В составе: ' + (reasons.join(', ') || 'высокая калорийность') + '. Лучше найти замену.';
     document.getElementById('alternativesBox').classList.add('show');
     
-    // Ищем категории для альтернатив
     const cats = (product.categories_tags || []).join(' ').toLowerCase();
     if (cats.includes('beverages') || cats.includes('sodas') || cats.includes('drinks')) altCategories = ['drinks'];
     else if (cats.includes('snacks') || cats.includes('chips')) altCategories = ['snacks'];
@@ -343,7 +361,6 @@ function processProductData(product) {
     document.getElementById('alternativesBox').classList.remove('show');
   }
 
-  // Таблица нутриентов
   let html = '';
   html += createNutriRow('Сахар', sugar, 15, 5, 'г');
   html += createNutriRow('Соль', salt, 1.5, 0.5, 'г');
